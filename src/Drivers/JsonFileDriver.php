@@ -4,6 +4,14 @@ namespace colq2\Dolmetsch\Drivers;
 
 class JsonFileDriver implements TranslationFileDriver
 {
+    /**
+     * @param  int  $indent  spaces per nesting level in the written file
+     */
+    public function __construct(private readonly int $indent = 2)
+    {
+        //
+    }
+
     public function read(string $path): array
     {
         if (! is_file($path)) {
@@ -31,8 +39,8 @@ class JsonFileDriver implements TranslationFileDriver
     {
         $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
-        // json_encode's pretty printer always indents with 4 spaces; halve it
-        // to match this project's 2-space convention (see resources/js/Lang/en-US.json).
-        return preg_replace_callback('/^ +/m', fn (array $matches): string => str_repeat(' ', (int) (strlen($matches[0]) / 2)), (string) $json);
+        // json_encode's pretty printer always indents with 4 spaces; rescale it
+        // to the domain's `indent` (default 2).
+        return preg_replace_callback('/^ +/m', fn (array $matches): string => str_repeat(' ', (int) (strlen($matches[0]) / 4) * $this->indent), (string) $json);
     }
 }

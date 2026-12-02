@@ -23,6 +23,8 @@ names a driver, a base path and a locale map. Every tool takes the domain as an 
   path is the file: `app.messages.created` means `messages.created` inside `lang/{locale}/app.php`.
 - `json` driver — one file per locale at `{path}/{locale}.json`. The **whole** dot path
   indexes into the nested JSON: `common.actions.add`.
+- `json` driver with `'flat' => true` — the path **is** the key, dots included, for files keyed
+  by whole sentences: `Please pick a company.`. Never split or shorten such a key.
 
 `main_locale` is the source of truth. Search and group listings scan only that locale.
 

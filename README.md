@@ -55,6 +55,23 @@ Two drivers ship:
 |---|---|---|
 | `php` | `{path}/{locale}/{group}.php` | `group.key.subkey` — the first segment is the file |
 | `json` | `{path}/{locale}.json` | `key.subkey` |
+| `json` with `'flat' => true` | `{path}/{locale}.json` | the whole key, taken literally |
+
+**Flat JSON domains.** Laravel's JSON translations often use the sentence itself as the key —
+`__('Please pick a company.')` — and such keys contain dots. Set `'flat' => true` on a `json`
+domain and the path is never split: every key lives at the top level of the file, dots included.
+A flat domain has no groups. `'indent' => 4` sets the indentation of the written file (default `2`),
+so a write does not reformat a file that uses another width.
+
+```php
+'app' => [
+    'driver' => 'json',
+    'path' => lang_path(),            // lang/de.json, lang/en.json
+    'flat' => true,
+    'indent' => 4,
+    'locales' => ['de' => 'de', 'en' => 'en'],
+],
+```
 
 The `locales` map lets the code you write (`de_DE`) differ from the directory on disk (`de-DE`).
 

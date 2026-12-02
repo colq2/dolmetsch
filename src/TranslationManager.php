@@ -55,18 +55,20 @@ class TranslationManager
     {
         $domainConfig = $this->domainConfig($domain);
         $mainLocale = config('dolmetsch.main_locale');
-        [$group, $segments] = $this->splitPath($domainConfig['driver'], $path);
+        [$group, $segments] = $this->splitPath($domainConfig, $path);
         $key = implode('.', $segments);
 
-        $driver = $this->driver($domainConfig['driver']);
+        $driver = $this->driver($domainConfig);
         $mainLocaleFile = $this->localeFile($domainConfig, $domain, $mainLocale);
         $mainData = $driver->read($this->filePath($domainConfig, $mainLocaleFile, $group));
 
-        if ($key !== '' && ! Arr::has($mainData, $key)) {
+        $flat = $this->isFlat($domainConfig);
+
+        if ($key !== '' && ! $this->has($mainData, $key, $flat)) {
             throw new InvalidArgumentException("Path '{$path}' was not found in domain '{$domain}'.");
         }
 
-        $node = $key === '' ? $mainData : Arr::get($mainData, $key);
+        $node = $key === '' ? $mainData : $this->value($mainData, $key, $flat);
 
         if (! is_array($node)) {
             return [
@@ -100,13 +102,13 @@ class TranslationManager
 
         foreach ($domains as $domainName) {
             $domainConfig = $this->domainConfig($domainName);
-            $driver = $this->driver($domainConfig['driver']);
+            $driver = $this->driver($domainConfig);
             $mainLocaleFile = $this->localeFile($domainConfig, $domainName, $mainLocale);
 
             foreach ($this->mainLocaleFiles($domainConfig, $mainLocaleFile) as ['group' => $group, 'path' => $filePath]) {
                 $data = $driver->read($filePath);
 
-                foreach ($this->flatten($data) as $key => $value) {
+                foreach ($this->isFlat($domainConfig) ? $data : $this->flatten($data) as $key => $value) {
                     $fullPath = $group !== null ? "{$group}.{$key}" : $key;
                     $haystack = $by === 'text' ? (string) $value : $fullPath;
 
@@ -135,8 +137,8 @@ class TranslationManager
         $sourceDomainConfig = $this->domainConfig($domain);
         $targetDomainConfig = $this->domainConfig($targetDomain);
 
-        [$sourceGroup, $sourceSegments] = $this->splitPath($sourceDomainConfig['driver'], $path);
-        [$targetGroup, $targetSegments] = $this->splitPath($targetDomainConfig['driver'], $newPath);
+        [$sourceGroup, $sourceSegments] = $this->splitPath($sourceDomainConfig, $path);
+        [$targetGroup, $targetSegments] = $this->splitPath($targetDomainConfig, $newPath);
 
         if ($sourceSegments === []) {
             throw new InvalidArgumentException("Path '{$path}' must include a key, not just a group name.");
@@ -149,8 +151,11 @@ class TranslationManager
         $sourceKey = implode('.', $sourceSegments);
         $targetKey = implode('.', $targetSegments);
 
-        $sourceDriver = $this->driver($sourceDomainConfig['driver']);
-        $targetDriver = $this->driver($targetDomainConfig['driver']);
+        $sourceDriver = $this->driver($sourceDomainConfig);
+        $targetDriver = $this->driver($targetDomainConfig);
+
+        $sourceFlat = $this->isFlat($sourceDomainConfig);
+        $targetFlat = $this->isFlat($targetDomainConfig);
 
         $movedLocales = [];
 
@@ -165,30 +170,28 @@ class TranslationManager
             if ($sourceFilePath === $targetFilePath) {
                 $data = $sourceDriver->read($sourceFilePath);
 
-                if (! Arr::has($data, $sourceKey)) {
+                if (! $this->has($data, $sourceKey, $sourceFlat)) {
                     continue;
                 }
 
-                $value = Arr::get($data, $sourceKey);
-                Arr::forget($data, $sourceKey);
-                $this->pruneEmptyParents($data, $sourceSegments);
-                Arr::set($data, $targetKey, $value);
+                $value = $this->value($data, $sourceKey, $sourceFlat);
+                $this->remove($data, $sourceSegments, $sourceFlat);
+                $this->put($data, $targetKey, $value, $targetFlat);
 
                 $sourceDriver->write($sourceFilePath, $data);
             } else {
                 $sourceData = $sourceDriver->read($sourceFilePath);
 
-                if (! Arr::has($sourceData, $sourceKey)) {
+                if (! $this->has($sourceData, $sourceKey, $sourceFlat)) {
                     continue;
                 }
 
-                $value = Arr::get($sourceData, $sourceKey);
-                Arr::forget($sourceData, $sourceKey);
-                $this->pruneEmptyParents($sourceData, $sourceSegments);
+                $value = $this->value($sourceData, $sourceKey, $sourceFlat);
+                $this->remove($sourceData, $sourceSegments, $sourceFlat);
                 $sourceDriver->write($sourceFilePath, $sourceData);
 
                 $targetData = $targetDriver->read($targetFilePath);
-                Arr::set($targetData, $targetKey, $value);
+                $this->put($targetData, $targetKey, $value, $targetFlat);
                 $targetDriver->write($targetFilePath, $targetData);
             }
 
@@ -208,23 +211,25 @@ class TranslationManager
     public function delete(string $domain, string $path, bool $recursive = false): array
     {
         $domainConfig = $this->domainConfig($domain);
-        [$group, $segments] = $this->splitPath($domainConfig['driver'], $path);
+        [$group, $segments] = $this->splitPath($domainConfig, $path);
 
         if ($segments === []) {
             throw new InvalidArgumentException("Path '{$path}' must include a key, not just a group name.");
         }
 
         $key = implode('.', $segments);
-        $driver = $this->driver($domainConfig['driver']);
+        $driver = $this->driver($domainConfig);
         $mainLocale = config('dolmetsch.main_locale');
         $mainLocaleFile = $this->localeFile($domainConfig, $domain, $mainLocale);
         $mainData = $driver->read($this->filePath($domainConfig, $mainLocaleFile, $group));
 
-        if (! Arr::has($mainData, $key)) {
+        $flat = $this->isFlat($domainConfig);
+
+        if (! $this->has($mainData, $key, $flat)) {
             throw new InvalidArgumentException("Path '{$path}' was not found in domain '{$domain}'.");
         }
 
-        $node = Arr::get($mainData, $key);
+        $node = $this->value($mainData, $key, $flat);
 
         if (is_array($node) && ! $recursive) {
             $count = $this->countLeaves($node);
@@ -239,12 +244,11 @@ class TranslationManager
             $filePath = $this->filePath($domainConfig, $localeFile, $group);
             $data = $driver->read($filePath);
 
-            if (! Arr::has($data, $key)) {
+            if (! $this->has($data, $key, $flat)) {
                 continue;
             }
 
-            Arr::forget($data, $key);
-            $this->pruneEmptyParents($data, $segments);
+            $this->remove($data, $segments, $flat);
             $driver->write($filePath, $data);
 
             $deletedLocales[] = $locale;
@@ -257,13 +261,13 @@ class TranslationManager
     {
         $domainConfig = $this->domainConfig($domain);
         $mainLocale = config('dolmetsch.main_locale');
-        [$group, $segments] = $this->splitPath($domainConfig['driver'], $path);
+        [$group, $segments] = $this->splitPath($domainConfig, $path);
 
-        $driver = $this->driver($domainConfig['driver']);
+        $driver = $this->driver($domainConfig);
         $mainLocaleFile = $this->localeFile($domainConfig, $domain, $mainLocale);
         $data = $driver->read($this->filePath($domainConfig, $mainLocaleFile, $group));
 
-        return Arr::has($data, implode('.', $segments));
+        return $this->has($data, implode('.', $segments), $this->isFlat($domainConfig));
     }
 
     /**
@@ -273,8 +277,8 @@ class TranslationManager
     protected function writeToLocales(string $domain, string $path, array $translations): array
     {
         $domainConfig = $this->domainConfig($domain);
-        $driver = $this->driver($domainConfig['driver']);
-        [$group, $segments] = $this->splitPath($domainConfig['driver'], $path);
+        $driver = $this->driver($domainConfig);
+        [$group, $segments] = $this->splitPath($domainConfig, $path);
 
         if ($segments === []) {
             throw new InvalidArgumentException("Path '{$path}' must include a key, not just a group name.");
@@ -288,7 +292,7 @@ class TranslationManager
             $filePath = $this->filePath($domainConfig, $localeFile, $group);
 
             $data = $driver->read($filePath);
-            Arr::set($data, $key, $text);
+            $this->put($data, $key, $text, $this->isFlat($domainConfig));
             $driver->write($filePath, $data);
 
             $written[] = $locale;
@@ -308,8 +312,10 @@ class TranslationManager
             $localeFile = $this->localeFile($domainConfig, $domain, $locale);
             $data = $driver->read($this->filePath($domainConfig, $localeFile, $group));
 
-            if ($key === '' ? $data !== [] : Arr::has($data, $key)) {
-                $values[$locale] = $key === '' ? $data : Arr::get($data, $key);
+            $flat = $this->isFlat($domainConfig);
+
+            if ($key === '' ? $data !== [] : $this->has($data, $key, $flat)) {
+                $values[$locale] = $key === '' ? $data : $this->value($data, $key, $flat);
             }
         }
 
@@ -379,13 +385,78 @@ class TranslationManager
         return $domainConfig['locales'][$locale];
     }
 
-    protected function driver(string $type): TranslationFileDriver
+    /**
+     * @param  array<string, mixed>  $domainConfig
+     */
+    protected function driver(array $domainConfig): TranslationFileDriver
     {
+        $type = $domainConfig['driver'];
+
         return match ($type) {
             'php' => new PhpArrayFileDriver,
-            'json' => new JsonFileDriver,
+            'json' => new JsonFileDriver((int) ($domainConfig['indent'] ?? 2)),
             default => throw new InvalidArgumentException("Unknown translation driver '{$type}'."),
         };
+    }
+
+    /**
+     * A flat domain stores every key at the top level of its JSON file and
+     * takes the path literally, dots included — Laravel's "the sentence is
+     * the key" convention (`__('Please pick a company.')`).
+     *
+     * @param  array<string, mixed>  $domainConfig
+     */
+    protected function isFlat(array $domainConfig): bool
+    {
+        return (bool) ($domainConfig['flat'] ?? false);
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $data
+     */
+    protected function has(array $data, string $key, bool $flat): bool
+    {
+        return $flat ? array_key_exists($key, $data) : Arr::has($data, $key);
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $data
+     */
+    protected function value(array $data, string $key, bool $flat): mixed
+    {
+        return $flat ? ($data[$key] ?? null) : Arr::get($data, $key);
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $data
+     */
+    protected function put(array &$data, string $key, mixed $value, bool $flat): void
+    {
+        if ($flat) {
+            $data[$key] = $value;
+
+            return;
+        }
+
+        Arr::set($data, $key, $value);
+    }
+
+    /**
+     * Removes the key and, in a nested domain, the parent groups it leaves empty.
+     *
+     * @param  array<array-key, mixed>  $data
+     * @param  array<int, string>  $segments
+     */
+    protected function remove(array &$data, array $segments, bool $flat): void
+    {
+        if ($flat) {
+            unset($data[implode('.', $segments)]);
+
+            return;
+        }
+
+        Arr::forget($data, implode('.', $segments));
+        $this->pruneEmptyParents($data, $segments);
     }
 
     protected function filePath(array $domainConfig, string $localeFile, ?string $group): string
@@ -398,17 +469,26 @@ class TranslationManager
     }
 
     /**
+     * @param  array<string, mixed>  $domainConfig
      * @return array{0: ?string, 1: array<int, string>}
      */
-    protected function splitPath(string $driverType, string $path): array
+    protected function splitPath(array $domainConfig, string $path): array
     {
         if (trim($path) === '') {
             throw new InvalidArgumentException('Path must not be empty.');
         }
 
+        if ($this->isFlat($domainConfig)) {
+            if ($domainConfig['driver'] !== 'json') {
+                throw new InvalidArgumentException("The 'flat' option is only supported by the 'json' driver.");
+            }
+
+            return [null, [$path]];
+        }
+
         $segments = explode('.', $path);
 
-        if ($driverType === 'php') {
+        if ($domainConfig['driver'] === 'php') {
             $group = array_shift($segments);
 
             return [$group, $segments];
