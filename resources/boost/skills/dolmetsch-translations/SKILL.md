@@ -35,6 +35,10 @@ Paths are dot notation, but where the file boundary sits depends on the driver:
 |---|---|---|
 | `php` | `lang/{locale}/{group}.php` | first segment is the file — `app.messages.created` is `messages.created` inside `app.php` |
 | `json` | `{path}/{locale}.json` | whole path indexes into the nested JSON — `common.actions.add` |
+| `json` with `'flat' => true` | `{path}/{locale}.json` | the path **is** the key, dots included — `Please pick a company.` |
+
+On a flat domain the key is usually the main-locale sentence itself. Pass it exactly as it
+appears in the code (`__('…')`), never shortened or split, and expect no groups.
 
 Getting this wrong is the most common mistake. On a `php` domain, a single-segment path like
 `welcome` is a whole file, not a key.

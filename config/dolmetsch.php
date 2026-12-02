@@ -52,6 +52,10 @@ return [
     | driver: 'php'  => lang/{locale}/{group}.php, paths are "group.key.sub"
     |         'json' => lang/{locale}.json,        paths are "key.sub"
     |
+    | flat (json only): true => the path is the key itself, dots included,
+    | for files keyed by whole sentences (`__('Please pick a company.')`).
+    | indent (json only): spaces per level in the written file, default 2.
+    |
     | locales: logical code => the file or directory name on disk, letting
     | you keep e.g. 'de_DE' in code while the folder is named 'de-DE'.
     |
